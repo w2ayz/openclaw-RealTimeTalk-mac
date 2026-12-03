@@ -1,5 +1,43 @@
 # Changelog
 
+## [3.32.0] — 2026-12-02
+
+Version-locked with the Pi fork (same changes, adapted to its idioms).
+
+### Added
+
+- **Meeting notes survive a closed RTT, a daemon restart or a reboot.** The
+  transcript, speaker names, per-segment summaries and the whole-meeting summary
+  are autosaved every 5 s (only when something changed) to
+  `~/.openclaw/workspace/rtt_meeting_state.json` (mode 0600, atomic write) and
+  reloaded at startup; a final save also runs at exit. Only the **New meeting**
+  button deletes the file. Previously `MEETING_LOG` lived only in memory, so a
+  restart lost the meeting. The turn being spoken at the moment of a crash is the
+  only thing not captured. Helpers: `_meeting_state_save` / `_restore` /
+  `_delete`, `_meeting_state_saver`.
+- **Archived meeting sessions are restored automatically.** OpenClaw archives
+  sessions left idle (`session.maintenance.archiveDashboardAfter`, 7 d), after
+  which `chat.send` refuses with `Session "..." is archived. Restore it before
+  starting new work.` — every Optimize batch then failed instantly. New
+  `GatewayClient.ensure_session_active()` (via `sessions.describe` +
+  `sessions.patch archived:false`) runs at the start of every Optimize run, and
+  before the live punctuation and speaker-name passes (throttled to once per
+  `SESSION_CHECK_SECS` = 10 min). A session that doesn't exist yet is left alone.
+
+### Fixed
+
+- **Optimize reported every failure as "timed out".** The dashboard message now
+  carries the real reason (the gateway's own message, or "timed out" for a real
+  timeout), e.g. `3 part(s) failed: Session "..." is archived...`. The button
+  shows ⚠ instead of ✓ when parts failed, and a run where nothing worked is
+  reported as failed rather than "Optimized".
+- **Optimize could not outlast OpenClaw's agent run limit.** The per-request wait
+  `MEETING_OPT_TIMEOUT_S` was 240 s while `agents.defaults.timeoutSeconds` in
+  `openclaw.json` was 180 s, so a large chunk of a 2-hour meeting was killed at
+  180 s. `MEETING_OPT_TIMEOUT_S` is now 600 s; raise
+  `agents.defaults.timeoutSeconds` to match (`openclaw config set
+  agents.defaults.timeoutSeconds 600`).
+
 ## [3.31.5] — 2026-11-21
 
 ### Changed
