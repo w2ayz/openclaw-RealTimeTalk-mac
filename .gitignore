@@ -12,3 +12,4 @@ speaker_cal_store.json
 # committed. The pre-commit hook is distributed via .githooks/ instead,
 # which needs none of this to work -- see CLAUDE.md.
 .claude/
+widget/RTTWidget.app/

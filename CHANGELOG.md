@@ -1,5 +1,48 @@
 # Changelog
 
+## [3.33.0] — 2026-12-14
+
+Version-locked with the Pi fork. The `/widget` page and the Stop fix are
+ported there; the native window and its dashboard button are macOS-only.
+
+### Added
+
+- **Always-on-top floating widget.** The portal no longer has to stay open in a
+  browser tab. `/widget` serves a compact page (state pill, mic-level bar,
+  latest transcript line, latest system message, live read-along sentence, and
+  Wake/Sleep, Monitor, Owner-only, Stop/Continue/Replay/Cancel buttons) fed by a
+  new small `/widget-state` JSON endpoint. State naming is shared with the
+  dashboard via the new `_state_name()`. The page works from any browser and
+  against either fork.
+- **`widget/` — native macOS shell** (`RTTWidget.swift`, built by `build.sh`
+  with `swiftc` alone, no Xcode). A borderless floating `NSPanel` hosting a
+  `WKWebView`: above all windows and full-screen apps, on every Space, no Dock
+  icon, never steals focus. Drag anywhere; resize from the bottom-right grip;
+  collapse to a one-line bar that still shows a Stop button while RTT is
+  speaking or thinking. Position, size and collapsed state persist across
+  restarts and reboots; if the saved spot is off every screen (unplugged
+  monitor) it is pulled back onto the main one. **⌃⌥R** shows/hides it, a
+  menu-bar item offers Show/Hide, Open Full Portal, Quit. A second copy exits.
+  `--url` / `$RTT_WIDGET_URL` points it at another daemon (e.g. the Pi).
+- **Login startup + dashboard toggle.** `widget/rtt-widget-ctl.sh
+  status|enable|disable` installs/removes the `ai.openclaw.rttwidget`
+  LaunchAgent (`disable` also sets launchd's disabled flag so it stays off
+  across reboots). A **Widget: On/Off** button next to "Newest first" on the
+  dashboard drives it through `/widget/toggle`.
+
+### Fixed
+
+- **Stop now also stops the OpenClaw run.** `/interrupt` (the dashboard and
+  widget Stop) only cancelled the daemon's local waiting task and TTS; the
+  gateway kept executing, so a mis-heard command still ran. It now sends
+  `chat.abort` for the in-flight voice run(s) (`GatewayClient._voice_runs`,
+  `abort_voice_runs()`). Aborts per `runId`, so meeting helper sessions and
+  other channels' work on the same session are left alone. The run set is
+  snapshotted before the local task is cancelled (its cleanup forgets the id).
+  Verified against the live gateway: ack `aborted: true`, run state `aborted`,
+  no further output. The dashboard shows "<agent>'s task stopped." or a
+  failure note.
+
 ## [3.32.0] — 2026-12-02
 
 Version-locked with the Pi fork (same changes, adapted to its idioms).

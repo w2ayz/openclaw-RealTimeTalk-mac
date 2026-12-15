@@ -323,6 +323,23 @@ multiple simultaneous mic consumers), while this fork only opens its own
 listener stream during the window it's actually Sleeping (this USB device
 doesn't support a second concurrent input stream).
 
+### Floating widget (macOS)
+
+An always-on-top mini window so you don't have to keep the portal tab open:
+state pill, mic level, the latest transcript line and system message, the
+word currently being read aloud, and Wake/Sleep, Monitor, Owner-only and Stop
+(plus Continue/Replay/Cancel when paused). Stop also aborts the OpenClaw run.
+
+- **Turn it on/off** with the **Widget** button at the top of the dashboard
+  (installs a login LaunchAgent; Off keeps it off across reboots), or run
+  `widget/rtt-widget-ctl.sh enable|disable|status`. First enable compiles it
+  with `swiftc` (Xcode Command Line Tools are enough).
+- Drag anywhere to move, drag the bottom-right grip to resize, ▴/▾ to
+  collapse to a one-line bar. **⌃⌥R** shows/hides; a menu-bar "RTT" item has
+  Show/Hide, Open Full Portal, Quit.
+- Watch another machine's daemon: `RTTWidget --url http://<pi-ip>:19000/widget`
+  (or set `RTT_WIDGET_URL`). The `/widget` page itself works in any browser.
+
 ### Pushing text from OpenClaw (or any local process)
 
 `/speak` lets any process on the same machine make the daemon read text
