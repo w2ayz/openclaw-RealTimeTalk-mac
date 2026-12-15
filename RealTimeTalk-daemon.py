@@ -32,7 +32,7 @@ Requires:
 
 from __future__ import annotations
 
-__version__ = "3.33.0"
+__version__ = "3.33.1"
 
 # Dashboard header logo: voice-bar icon + RealTimeTalk with R/T/T enlarged and
 # the version in small type. Built from __version__ so it never goes stale.
@@ -7888,6 +7888,10 @@ def _widget_state(sess) -> dict:
     """Compact state for the floating widget (/widget-state)."""
     last = sysmsg = None
     for e in reversed(CONVERSATION_LOG):
+        # Empty entries are bookkeeping (an empty agent entry clears the
+        # "thinking…" counter) — never show them as the latest line.
+        if not (e["text"] or "").strip():
+            continue
         if last is None and e["role"] in ("you", "zeebot", "monitor"):
             sp = e.get("speaker")
             last = {"role": e["role"], "text": e["text"], "ts": e.get("ts", ""),

@@ -1,5 +1,16 @@
 # Changelog
 
+## [3.33.1] — 2026-12-14
+
+Version-locked with the Pi fork, which ships the widget page and the Stop fix
+from this release (3.33.0 was Mac-only).
+
+### Fixed
+
+- **Widget showed a blank "Zeebot:" line.** The daemon logs an empty agent
+  entry to clear the "thinking…" counter (on Stop, and when speech begins);
+  `_widget_state` picked it as the latest line. Empty entries are now skipped.
+
 ## [3.33.0] — 2026-12-14
 
 Version-locked with the Pi fork. The `/widget` page and the Stop fix are
