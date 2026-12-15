@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.33.3] — 2026-12-15
+
+Version-locked with the Pi fork. No functional change on the Mac: the Pi's
+v3.33.3 added a dashboard header link to `/widget`, which this fork already
+covers with the richer **Widget: On/Off** button (native floating window +
+LaunchAgent, v3.33.0). The Pi never had a v3.33.2, so none exists here either.
+
 ## [3.33.1] — 2026-12-14
 
 Version-locked with the Pi fork, which ships the widget page and the Stop fix
