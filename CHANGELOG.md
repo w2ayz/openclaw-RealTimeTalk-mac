@@ -1,5 +1,20 @@
 # Changelog
 
+## [3.33.5] — 2026-12-16
+
+Version-locked with the Pi fork (the `/widget` page is shared code).
+
+### Added
+
+- **Widget shows the live transcription while monitoring.** `/widget-state`
+  gains `live` (`{text, who}`), the open Monitor turn's partial transcript from
+  the same source as the dashboard's live box. The collapsed one-line bar shows
+  it in green with the newest words visible (right-anchored, ellipsis clips the
+  old start); the expanded view gets a green live box above the log. Once the
+  turn lands in the log the text is white again. Previously the bar only showed
+  the last finished line. Restart the widget (Widget: Off/On) after updating —
+  its web view keeps the old page JS across daemon restarts.
+
 ## [3.33.4] — 2026-12-15
 
 Version-locked with the Pi fork (the `/widget` page is shared code).

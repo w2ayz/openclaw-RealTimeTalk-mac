@@ -32,7 +32,7 @@ Requires:
 
 from __future__ import annotations
 
-__version__ = "3.33.4"
+__version__ = "3.33.5"
 
 # Dashboard header logo: voice-bar icon + RealTimeTalk with R/T/T enlarged and
 # the version in small type. Built from __version__ so it never goes stale.
@@ -7902,9 +7902,19 @@ def _widget_state(sess) -> dict:
                       "epoch": e.get("epoch", 0.0)}
         if last and sysmsg:
             break
+    live = None
+    if sess and sess._monitoring:
+        # Open Monitor turn's partial transcript (same source as the dashboard's
+        # live box); since=huge skips the entries list we don't need here.
+        feed = _meeting_feed_core(1 << 30)
+        if feed.get("live"):
+            live = {"text": feed["live"],
+                    "who": (_speaker_display(feed["live_speaker"])
+                            if feed.get("live_speaker") else "")}
     return {
         "state":      _state_name(sess),
         "agent":      AGENT_NAME,
+        "live":       live,
         "last":       last,
         "system":     sysmsg,
         "monitoring": bool(sess and sess._monitoring),
@@ -8187,6 +8197,9 @@ body:not(.collapsed) #full{display:flex}
   position:sticky;top:0;z-index:2;background:#182231;border:1px solid #2a3547;
   border-radius:6px;padding:3px 7px}
 #read[hidden]{display:none}
+#livebox{font-size:12px;color:#d1fae5;max-height:6.5em;overflow-y:auto;background:#052e1c;
+  border:1px solid #34d399;border-radius:6px;padding:3px 7px}
+#livebox[hidden]{display:none}#livebox b{color:#34d399;font-weight:600}
 #read mark{background:#2dd4bf33;color:#2dd4bf;border-radius:2px}
 #btns{display:flex;gap:6px;flex-wrap:wrap}
 button.b{background:#1a2332;color:#cbd5e1;border:1px solid #2a3547;border-radius:7px;
@@ -8217,6 +8230,7 @@ body.collapsed #full{display:none}body:not(.collapsed) #bar{display:none}
     <div id="btns"></div>
     <div id="txt">
       <div id="read" hidden></div>
+      <div id="livebox" hidden></div>
       <div class="row"><div id="line" class="ln"></div></div>
       <div class="row"><div id="sysl" class="ln"></div></div>
     </div>
@@ -8264,7 +8278,17 @@ function render(d){
   if(sy){stamp(sl,sy.ts);sl.appendChild(document.createTextNode(sy.text))}
   // collapsed bar: whichever of the two is newest
   var useSys=sy&&(!l||sy.epoch>l[4]);
-  $("line2").textContent=useSys?sy.text:(l?l[1]+": "+l[2]:"No conversation yet");
+  // Monitoring: the open turn's live partial wins; rtl so the newest words stay
+  // visible and the ellipsis clips the old start instead of the end.
+  var l2=$("line2"),lv=d.live;
+  l2.style.direction=lv?"rtl":"";l2.style.textAlign="left";l2.style.color=lv?"#4ade80":"";
+  l2.textContent=lv?(lv.who?lv.who+": ":"")+lv.text
+    :useSys?sy.text:(l?l[1]+": "+l[2]:"No conversation yet");
+  var lb=$("livebox");lb.hidden=!lv;
+  if(lv){lb.textContent="";var wb=document.createElement("b");wb.textContent=(lv.who||"Speaker \u2026")+": ";
+    lb.appendChild(wb);lb.appendChild(document.createTextNode(lv.text));lb.scrollTop=lb.scrollHeight}
+  if(lv){var i=document.createElement("span");i.style.cssText="direction:ltr;unicode-bidi:isolate";
+    i.textContent=l2.textContent;l2.textContent="";l2.appendChild(i)}
   buttons(d);
   $("stop2").hidden=!(d.state==="SPEAKING"||d.state==="THINKING");
 }
