@@ -1,5 +1,19 @@
 # Changelog
 
+## [3.33.4] — 2026-12-15
+
+Version-locked with the Pi fork (the `/widget` page is shared code).
+
+### Fixed
+
+- **Widget text overlapped when the card was short.** The text area was a
+  flex column whose rows could shrink below their wrapped text height, so the
+  transcript, read-along and system lines printed over each other. Rows now
+  keep their natural height and the area scrolls. The read-along box has a
+  solid background, wraps to 3 lines, and is pinned (`position:sticky`) at the
+  top of the text area, so scrolled text slides under it and is hidden instead
+  of overprinted.
+
 ## [3.33.3] — 2026-12-15
 
 Version-locked with the Pi fork. No functional change on the Mac: the Pi's

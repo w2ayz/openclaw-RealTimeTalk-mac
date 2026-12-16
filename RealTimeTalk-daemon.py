@@ -32,7 +32,7 @@ Requires:
 
 from __future__ import annotations
 
-__version__ = "3.33.3"
+__version__ = "3.33.4"
 
 # Dashboard header logo: voice-bar icon + RealTimeTalk with R/T/T enlarged and
 # the version in small type. Built from __version__ so it never goes stale.
@@ -8182,7 +8182,11 @@ body:not(.collapsed) #full{display:flex}
 #sysl{color:#94a3b8;font-style:italic;font-size:12px}
 #line b{color:#94a3b8;font-weight:600}
 #line.you b{color:#60a5fa}#line.zeebot b{color:#2dd4bf}
-#read{font-size:12px;color:#94a3b8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#txt>*{flex:none}
+#read{font-size:12px;color:#94a3b8;max-height:4.2em;overflow-y:auto;
+  position:sticky;top:0;z-index:2;background:#182231;border:1px solid #2a3547;
+  border-radius:6px;padding:3px 7px}
+#read[hidden]{display:none}
 #read mark{background:#2dd4bf33;color:#2dd4bf;border-radius:2px}
 #btns{display:flex;gap:6px;flex-wrap:wrap}
 button.b{background:#1a2332;color:#cbd5e1;border:1px solid #2a3547;border-radius:7px;
@@ -8212,8 +8216,8 @@ body.collapsed #full{display:none}body:not(.collapsed) #bar{display:none}
     <div id="off">Daemon offline &mdash; reconnecting&hellip;</div>
     <div id="btns"></div>
     <div id="txt">
-      <div class="row"><div id="line" class="ln"></div></div>
       <div id="read" hidden></div>
+      <div class="row"><div id="line" class="ln"></div></div>
       <div class="row"><div id="sysl" class="ln"></div></div>
     </div>
   </div>
