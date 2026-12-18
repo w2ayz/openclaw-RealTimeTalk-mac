@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.33.6] — 2026-12-17
+
+Version-lock bump only — no functional change here. Pi 3.33.6 ports this
+fork's own per-device voice profiles (shipped here at v3.8.0) to the Pi
+fork, which had been stuck on its original fixed mic/radio two-profile
+split since then. Not applicable on this side.
+
 ## [3.33.5] — 2026-12-16
 
 Version-locked with the Pi fork (the `/widget` page is shared code).
