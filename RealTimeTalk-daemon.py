@@ -32,7 +32,7 @@ Requires:
 
 from __future__ import annotations
 
-__version__ = "3.33.6"
+__version__ = "3.33.7"
 
 # Dashboard header logo: voice-bar icon + RealTimeTalk with R/T/T enlarged and
 # the version in small type. Built from __version__ so it never goes stale.
@@ -828,6 +828,187 @@ def _radio_hotplug_watcher(session_ref: list) -> None:
         except Exception as exc:
             log.warning("Radio hotplug watcher error: %s", exc)
         _hpw_time.sleep(3)
+
+
+def _real_av_candidates() -> tuple[set, set]:
+    """Return (source_names, sink_names): real, user-switchable device names
+    currently present. Uses _query_devices_fresh() (ground truth — see its
+    docstring; this process's own sd.query_devices() cache misses hot-plug
+    changes) rather than querying PortAudio directly. Same exclusions the
+    Calibrate page's own device table and /device-set already apply:
+    BlackHole (pure loopback, not a mic — same "nothing to enroll" reasoning
+    as _current_input_device_name's callers), known-broken outputs
+    (INVALID_OUTPUT_DEVICES — report channels but don't actually play audio),
+    and the radio interface, which _radio_hotplug_watcher already owns
+    exclusively."""
+    fresh = _query_devices_fresh()
+    if fresh is None:
+        return set(), set()
+    radio_names = set()
+    try:
+        _found = _radio.find_radio_audio_devices()
+        if _found:
+            _iface, _in_idx, _out_idx = _found
+            if _in_idx is not None:
+                radio_names.add(sd.query_devices(_in_idx)["name"])
+            if _out_idx is not None:
+                radio_names.add(sd.query_devices(_out_idx)["name"])
+    except Exception:
+        pass
+    sources, sinks = set(), set()
+    for d in fresh:
+        name = d.get("name", "")
+        if not name or name in radio_names or "blackhole" in name.lower():
+            continue
+        if d.get("max_input_channels", 0) > 0:
+            sources.add(name)
+        if d.get("max_output_channels", 0) > 0 and name not in INVALID_OUTPUT_DEVICES:
+            sinks.add(name)
+    return sources, sinks
+
+
+def _auto_switch_speaker(dev_name: str, reason: str) -> None:
+    """Make dev_name the active output device — the hotplug-driven
+    equivalent of the manual /device-set?type=sink flow."""
+    idx = _resolve_device_by_name(dev_name, "output")
+    if idx is None:
+        log.info("Av-hotplug: %r confirmed present but not in this process's "
+                  "cache — reinitializing PortAudio", dev_name)
+        try:
+            with _audio_open_lock:
+                sd._terminate()
+                sd._initialize()
+        except Exception as exc:
+            log.warning("Av-hotplug: PortAudio reinit failed: %s", exc)
+        idx = _resolve_device_by_name(dev_name, "output")
+    if idx is None:
+        log.warning("Av-hotplug: could not resolve speaker %r — skipping", dev_name)
+        return
+    try:
+        sd.stop()
+    except Exception:
+        pass
+    _selected_output_device[0] = idx
+    known = _apply_device_cal(dev_name)
+    _save_device_prefs(output_name=dev_name)
+    log.info("Auto-switch speaker (%s) -> %s (%s)", reason, dev_name,
+              "calibrated" if known else "new/unknown -> minimum")
+    _log_entry("system", f"Speaker auto-switched to {dev_name} ({reason}).")
+
+
+def _auto_switch_mic(session_ref: list, dev_name: str, reason: str) -> None:
+    """Redirect mic capture to dev_name — the hotplug-driven equivalent of
+    the manual /device-set?type=source flow."""
+    idx = _resolve_device_by_name(dev_name, "input")
+    if idx is None:
+        log.info("Av-hotplug: %r confirmed present but not in this process's "
+                  "cache — reinitializing PortAudio", dev_name)
+        try:
+            with _audio_open_lock:
+                sd._terminate()
+                sd._initialize()
+        except Exception as exc:
+            log.warning("Av-hotplug: PortAudio reinit failed: %s", exc)
+        idx = _resolve_device_by_name(dev_name, "input")
+    if idx is None:
+        log.warning("Av-hotplug: could not resolve mic %r — skipping", dev_name)
+        return
+    _selected_input_device[0] = idx
+    _save_device_prefs(input_name=dev_name)
+    log.info("Auto-switch mic (%s) -> %s (#%d)", reason, dev_name, idx)
+    _log_entry("system", f"Mic auto-switched to {dev_name} ({reason}).")
+    sess = session_ref[0]
+    if sess is not None:
+        threading.Thread(target=_switch_mic_stream, args=(sess, idx),
+                          daemon=True, name="av-hotplug-mic-switch").start()
+    elif _is_sleeping[0] and _wake_event[0] and _event_loop[0]:
+        # No live session to hot-swap onto (daemon asleep) — reconnect so
+        # transcription comes back up on the new device, same reasoning as
+        # the /device-set handler's own "daemon was asleep" branch.
+        _last_interaction[0] = time.time()
+        _event_loop[0].call_soon_threadsafe(_wake_event[0].set)
+        log.info("Av-hotplug: daemon was asleep — reconnecting to apply mic switch")
+
+
+def _av_hotplug_watcher(session_ref: list) -> None:
+    """Background thread: auto-switch the active mic/speaker to whichever
+    real device most recently appeared (Windows-style "last plugged wins"),
+    and fall back automatically if the device currently in use disappears.
+    Ported from the Pi fork's v3.33.7 (adapted: PortAudio device indices
+    instead of PipeWire source/sink names, _switch_mic_stream's live
+    hot-swap instead of a daemon restart, _query_devices_fresh() instead of
+    pactl for ground-truth enumeration).
+
+    A newly-seen device must survive two consecutive polls (~6s) before
+    it's switched to, so one flaky enumeration blip can't trigger a stream
+    swap on its own. Ambiguous ticks (more than one new device of the same
+    kind at once) are skipped — left for manual pick on the Calibrate page
+    — rather than guessing which one Victor actually meant. known_src/
+    known_snk are only advanced once a candidate is acted on or dismissed as
+    ambiguous — never while a single candidate is still waiting on its
+    second confirming poll, or it would vanish from "new" before the
+    debounce ever matches it (this exact bug was caught and fixed on the Pi
+    fork during live testing before porting here)."""
+    import time as _avhp_time
+    _avhp_time.sleep(8.0)   # let the main session finish its own first mic-stream setup
+    known_src = known_snk = None
+    pending_src = pending_snk = None
+    while True:
+        try:
+            cur_src, cur_snk = _real_av_candidates()
+            if known_src is None:
+                known_src, known_snk = cur_src, cur_snk
+            else:
+                new_src, new_snk = cur_src - known_src, cur_snk - known_snk
+                gone_src, gone_snk = known_src - cur_src, known_snk - cur_snk
+
+                if len(new_src) == 1:
+                    cand = next(iter(new_src))
+                    if pending_src == cand:
+                        _auto_switch_mic(session_ref, cand, "new device detected")
+                        pending_src = None
+                        known_src = cur_src
+                    else:
+                        pending_src = cand
+                else:
+                    if new_src:
+                        log.info("Av-hotplug: %d new mic(s) at once — ambiguous, not auto-switching",
+                                  len(new_src))
+                    pending_src = None
+                    known_src = cur_src
+
+                if len(new_snk) == 1:
+                    cand = next(iter(new_snk))
+                    if pending_snk == cand:
+                        _auto_switch_speaker(cand, "new device detected")
+                        pending_snk = None
+                        known_snk = cur_snk
+                    else:
+                        pending_snk = cand
+                else:
+                    if new_snk:
+                        log.info("Av-hotplug: %d new speaker(s) at once — ambiguous, not auto-switching",
+                                  len(new_snk))
+                    pending_snk = None
+                    known_snk = cur_snk
+
+                cur_mic_name = _current_input_device_name()
+                if gone_src and cur_mic_name in gone_src and cur_src:
+                    _auto_switch_mic(session_ref, sorted(cur_src)[0], "active mic disconnected")
+                    known_src = cur_src
+                if gone_snk:
+                    try:
+                        _out_idx = _selected_output_device[0]
+                        cur_spk_name = (sd.query_devices(_out_idx)["name"]
+                                        if _out_idx is not None else None)
+                    except Exception:
+                        cur_spk_name = None
+                    if cur_spk_name in gone_snk and cur_snk:
+                        _auto_switch_speaker(sorted(cur_snk)[0], "active speaker disconnected")
+                        known_snk = cur_snk
+        except Exception as exc:
+            log.warning("Av-hotplug watcher error: %s", exc)
+        _avhp_time.sleep(3)
 
 
 def _ptt_key() -> None:
@@ -11418,6 +11599,7 @@ async def main(http_port: int, input_device=None, output_device=None,
     session_ref: list = [None]
     start_http_server(http_port, lambda: loop.call_soon_threadsafe(stop_event.set), session_ref, loop=loop)
     _threading.Thread(target=_radio_hotplug_watcher, args=(session_ref,), daemon=True, name="radio-hotplug").start()
+    _threading.Thread(target=_av_hotplug_watcher, args=(session_ref,), daemon=True, name="av-hotplug").start()
     _threading.Thread(target=_oww_listener, args=(session_ref,), daemon=True, name="oww-listener").start()
     _threading.Thread(target=_echotest_worker, daemon=True, name="echotest-worker").start()
     _threading.Thread(target=_radio_rx_tap_watchdog, daemon=True, name="radio-rx-tap-watchdog").start()

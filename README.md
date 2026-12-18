@@ -495,6 +495,37 @@ button flips the log between newest-on-top and a normal-document order.
 
 ---
 
+## Auto-switch to the newest device (v3.33.7+)
+
+Like Windows' "always use the most recently connected device," plugging in
+a new mic or speaker makes it the active one automatically — no trip to the
+Calibrate page's device table needed. A background watcher
+(`_av_hotplug_watcher`, polling every 3s, running off the same
+`session_ref` the radio hotplug watcher uses) does this:
+
+- A newly-seen device must still be present on the **next** poll (~6s
+  total) before it's switched to, so a single flaky enumeration blip can't
+  trigger a stream swap.
+- If more than one new device of the same kind (two mics, or two speakers)
+  shows up in the same ~3s tick, it's ambiguous and left for a manual pick
+  instead of guessing which one you meant.
+- If the device currently in use disconnects, the watcher falls back
+  automatically to another connected device rather than going silently
+  dead.
+- Excluded from candidacy: BlackHole (a pure loopback, not a microphone —
+  see "Enrollment" below for why it's excluded from Voice ID too),
+  `INVALID_OUTPUT_DEVICES` (devices that report output channels but don't
+  actually play audio), and the radio interface (AIOC/Digirig) — the radio
+  hotplug watcher already owns switching for it exclusively.
+- A per-device Voice ID profile (see "Enrollment" below) follows the
+  switch automatically — `_current_input_device_name()` always reflects
+  whichever device is actually active, auto-switched or not.
+- Mic switches hot-swap the live stream in place (`_switch_mic_stream`) —
+  no daemon restart, unlike the Pi fork this was ported from.
+
+Ported from the Pi fork — not yet verified on real Mac hardware; see
+CHANGELOG.
+
 ## Speaker verification (owner-only mode)
 
 When enabled, the agent only acts on the enrolled owner's voice — every

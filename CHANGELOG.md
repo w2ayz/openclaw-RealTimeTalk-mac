@@ -1,5 +1,34 @@
 # Changelog
 
+## [3.33.7] — 2026-12-17
+
+Ported from the Pi fork's v3.33.7 — adapted, not cherry-picked: PortAudio
+device indices instead of PipeWire source/sink names, `_switch_mic_stream`'s
+live hot-swap instead of a daemon restart, `_query_devices_fresh()` instead
+of `pactl` for ground-truth enumeration (PortAudio's own in-process device
+cache misses hot-plugged devices). **Not yet verified on real Mac
+hardware** — only static-checked here (`py_compile` + `ruff --select
+F821,E9`); `sounddevice`/CoreAudio can't be exercised from the Pi this was
+written on. Needs a real boot on the Mac before being trusted.
+
+### Added
+
+- **Auto-switch mic/speaker to the newest device.** A new background
+  thread (`_av_hotplug_watcher`, polling every 3s via the same
+  `session_ref` the radio hotplug watcher already uses) redirects the
+  active mic/speaker the moment a genuinely new device appears — no manual
+  Calibrate-page click needed. Debounced across two consecutive polls so a
+  flaky enumeration blip can't trigger a stream swap; falls back
+  automatically if the device currently in use disconnects. Excludes
+  BlackHole (pure loopback, not a mic), `INVALID_OUTPUT_DEVICES` (reports
+  channels but doesn't actually play audio), and the radio interface
+  (still owned exclusively by `_radio_hotplug_watcher`).
+- New `_auto_switch_mic()`/`_auto_switch_speaker()` helpers wrap the same
+  underlying calls the manual `/device-set` HTTP handler already uses
+  (`_resolve_device_by_name` + PortAudio reinit-if-needed,
+  `_switch_mic_stream`, `_apply_device_cal`, `_save_device_prefs`), so
+  hotplug-driven and human-driven switches behave identically.
+
 ## [3.33.6] — 2026-12-17
 
 Version-lock bump only — no functional change here. Pi 3.33.6 ports this
