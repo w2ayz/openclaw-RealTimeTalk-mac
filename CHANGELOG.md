@@ -1,5 +1,23 @@
 # Changelog
 
+## [3.33.8] — 2026-12-17
+
+### Added
+
+- **Revert on unplug.** The v3.33.7 audio hotplug watcher now remembers the
+  mic/speaker each auto-switch replaced. When the auto-switched device is
+  unplugged it goes back to that one (A→B→C reverts to B, then A); if the
+  saved device is gone too it falls back to the previous first-remaining
+  behaviour. Verified live on the Mac with a USB headset (speaker back to
+  Multi-Output Device).
+- The watcher tracks the in-use device by **name**, not PortAudio index —
+  its own PortAudio reinit renumbers devices mid-tick, which first recorded
+  the wrong "previous" speaker. Both previous devices are snapshotted at the
+  top of each tick, before any reinit. A manual pick on the Calibrate page
+  updates the tracked name, so hand-picked devices are never reverted away
+  from. A new `Av-hotplug: unplugged …` log line names whatever disappeared.
+- `LG ULTRAWIDE` stays excluded as a speaker (`INVALID_OUTPUT_DEVICES`).
+
 ## [3.33.7] — 2026-12-17
 
 Ported from the Pi fork's v3.33.7 — adapted, not cherry-picked: PortAudio

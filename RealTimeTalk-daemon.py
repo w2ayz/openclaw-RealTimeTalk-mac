@@ -32,7 +32,7 @@ Requires:
 
 from __future__ import annotations
 
-__version__ = "3.33.7"
+__version__ = "3.33.8"
 
 # Dashboard header logo: voice-bar icon + RealTimeTalk with R/T/T enlarged and
 # the version in small type. Built from __version__ so it never goes stale.
@@ -930,6 +930,43 @@ def _auto_switch_mic(session_ref: list, dev_name: str, reason: str) -> None:
         log.info("Av-hotplug: daemon was asleep — reconnecting to apply mic switch")
 
 
+# Revert-on-unplug history: (device auto-switched to, device it replaced), one
+# list per kind. A manual pick needs no bookkeeping — a revert only fires when
+# the device that vanished is the one currently active, so once the user picks
+# something else by hand the stale entries are simply never matched.
+_av_prev = {"mic": [], "spk": []}
+# What the watcher last switched each kind to: (name, index then). Names, not
+# indices: a PortAudio reinit (which the watcher itself triggers) renumbers
+# devices, and the selected index is rewritten later (reconnect, re-resolve), so
+# index->name lookups after an unplug land on the wrong device (observed: the
+# speaker "reverted" to BlackHole). The manual /device-set handler clears the
+# entry, so a hand-picked device is never reverted away from.
+_av_active = {"mic": None, "spk": None}
+# Also the source of truth for "what is in use now" when recording the device a
+# switch replaces: the in-process index lookup is only trusted as a fallback,
+# and is snapshotted at the top of each tick (before any PortAudio reinit).
+
+def _av_active_name(kind: str, name_now: str) -> str:
+    return _av_active[kind] or name_now
+
+def _current_output_device_name():
+    try:
+        idx = _selected_output_device[0]
+        return sd.query_devices(idx)["name"] if idx is not None else None
+    except Exception:
+        return None
+
+def _av_revert_target(kind: str, gone_dev: str, present: set):
+    """Device to go back to when the active `gone_dev` is unplugged: the one it
+    replaced, or — if that's gone too — the one before it in the chain."""
+    hist = _av_prev[kind]
+    cand = next((p for t, p in reversed(hist) if t == gone_dev), None)
+    seen = set()
+    while cand and cand not in present and cand not in seen:
+        seen.add(cand)
+        cand = next((p for t, p in reversed(hist) if t == cand), None)
+    return cand
+
 def _av_hotplug_watcher(session_ref: list) -> None:
     """Background thread: auto-switch the active mic/speaker to whichever
     real device most recently appeared (Windows-style "last plugged wins"),
@@ -956,6 +993,8 @@ def _av_hotplug_watcher(session_ref: list) -> None:
     while True:
         try:
             cur_src, cur_snk = _real_av_candidates()
+            snap_mic = _av_active["mic"] or _current_input_device_name()
+            snap_spk = _av_active["spk"] or _current_output_device_name()
             if known_src is None:
                 known_src, known_snk = cur_src, cur_snk
             else:
@@ -965,7 +1004,11 @@ def _av_hotplug_watcher(session_ref: list) -> None:
                 if len(new_src) == 1:
                     cand = next(iter(new_src))
                     if pending_src == cand:
+                        _prev = snap_mic
                         _auto_switch_mic(session_ref, cand, "new device detected")
+                        _av_active["mic"] = cand
+                        if _prev and _prev != cand:
+                            _av_prev["mic"].append((cand, _prev))
                         pending_src = None
                         known_src = cur_src
                     else:
@@ -980,7 +1023,11 @@ def _av_hotplug_watcher(session_ref: list) -> None:
                 if len(new_snk) == 1:
                     cand = next(iter(new_snk))
                     if pending_snk == cand:
+                        _prev = snap_spk
                         _auto_switch_speaker(cand, "new device detected")
+                        _av_active["spk"] = cand
+                        if _prev and _prev != cand:
+                            _av_prev["spk"].append((cand, _prev))
                         pending_snk = None
                         known_snk = cur_snk
                     else:
@@ -992,19 +1039,29 @@ def _av_hotplug_watcher(session_ref: list) -> None:
                     pending_snk = None
                     known_snk = cur_snk
 
-                cur_mic_name = _current_input_device_name()
+                cur_mic_name = _av_active_name("mic", _current_input_device_name())
+                if gone_src or gone_snk:
+                    log.info("Av-hotplug: unplugged mic=%s speaker=%s (active mic=%s)",
+                             sorted(gone_src), sorted(gone_snk), cur_mic_name)
                 if gone_src and cur_mic_name in gone_src and cur_src:
-                    _auto_switch_mic(session_ref, sorted(cur_src)[0], "active mic disconnected")
+                    _back = _av_revert_target("mic", cur_mic_name, cur_src)
+                    if _back:
+                        _auto_switch_mic(session_ref, _back, f"{cur_mic_name} unplugged, reverting")
+                        _av_active["mic"] = _back
+                    else:
+                        _auto_switch_mic(session_ref, sorted(cur_src)[0], "active mic disconnected")
+                        _av_active["mic"] = sorted(cur_src)[0]
                     known_src = cur_src
                 if gone_snk:
-                    try:
-                        _out_idx = _selected_output_device[0]
-                        cur_spk_name = (sd.query_devices(_out_idx)["name"]
-                                        if _out_idx is not None else None)
-                    except Exception:
-                        cur_spk_name = None
+                    cur_spk_name = _av_active_name("spk", _current_output_device_name())
                     if cur_spk_name in gone_snk and cur_snk:
-                        _auto_switch_speaker(sorted(cur_snk)[0], "active speaker disconnected")
+                        _back = _av_revert_target("spk", cur_spk_name, cur_snk)
+                        if _back:
+                            _auto_switch_speaker(_back, f"{cur_spk_name} unplugged, reverting")
+                            _av_active["spk"] = _back
+                        else:
+                            _auto_switch_speaker(sorted(cur_snk)[0], "active speaker disconnected")
+                            _av_active["spk"] = sorted(cur_snk)[0]
                         known_snk = cur_snk
         except Exception as exc:
             log.warning("Av-hotplug watcher error: %s", exc)
@@ -10672,6 +10729,7 @@ Restart daemon after training to reload profiles.</p>
                         except Exception:
                             pass
                         _selected_output_device[0] = _dev_idx
+                        _av_active["spk"] = _dev_info["name"]    # hand-picked: tracked, never reverted away from
                         _known = _apply_device_cal(_dev_info["name"])
                         _save_device_prefs(output_name=_dev_info["name"])
                         log.info("HTTP device-set: output → %d %s (%s)",
@@ -10687,6 +10745,7 @@ Restart daemon after training to reload profiles.</p>
                         if _dev_info["max_input_channels"] < 1:
                             raise ValueError(f"Device {_dev_idx} has no input channels")
                         _selected_input_device[0] = _dev_idx
+                        _av_active["mic"] = _dev_info["name"]    # hand-picked: tracked, never reverted away from
                         _save_device_prefs(input_name=_dev_info["name"])
                         log.info("HTTP device-set: input → %d %s", _dev_idx, _dev_info["name"])
                         sess = session_ref[0]
